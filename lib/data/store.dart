@@ -38,6 +38,8 @@ class FileStore implements TallyStore {
 
   final Directory directory;
   Future<void> _last = Future.value();
+  String? _pendingState;
+  Future<void>? _stateWrite;
 
   File get stateFile => File('${directory.path}/counters.json');
   File get logFile => File('${directory.path}/history.jsonl');
@@ -128,8 +130,16 @@ class FileStore implements TallyStore {
   }
 
   @override
-  Future<void> writeState(String contents) =>
-      _queue(() => _replace(stateFile, contents));
+  Future<void> writeState(String contents) {
+    // Fast taps share one write of the newest state instead of queueing one
+    // file replacement each.
+    _pendingState = contents;
+    return _stateWrite ??= _queue(() {
+      final latest = _pendingState!;
+      _stateWrite = null;
+      return _replace(stateFile, latest);
+    });
+  }
 
   @override
   Future<void> appendLog(String line) => _queue(
