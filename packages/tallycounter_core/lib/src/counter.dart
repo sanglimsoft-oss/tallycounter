@@ -8,11 +8,14 @@ int _bounded(int v) => v.clamp(-maxValue, maxValue);
 
 /// What undo needs to put a counter back.
 class UndoStep {
-  const UndoStep(this.value, {this.wasReset = false});
+  const UndoStep(this.value, {this.wasReset = false, this.wasSet = false});
 
   /// The value before the change.
   final int value;
   final bool wasReset;
+
+  /// The change was a value typed in.
+  final bool wasSet;
 }
 
 enum EntryKind {
@@ -27,6 +30,9 @@ enum EntryKind {
 
   /// A [reset] taken back.
   restore,
+
+  /// A value typed in, or that taken back; not counting.
+  set,
 }
 
 /// One change of one counter.
@@ -173,7 +179,11 @@ class Counter {
     if (next == value) return null;
     final steps = [
       ...undoSteps,
-      UndoStep(value, wasReset: kind == EntryKind.reset),
+      UndoStep(
+        value,
+        wasReset: kind == EntryKind.reset,
+        wasSet: kind == EntryKind.set,
+      ),
     ];
     if (steps.length > maxUndo) steps.removeAt(0);
     return (
@@ -198,6 +208,10 @@ class Counter {
 
   Change? reset(DateTime now) => _move(start, EntryKind.reset, now);
 
+  /// Jumps to [next], kept within the limits, or null when nothing changes.
+  Change? setValue(int next, DateTime now) =>
+      _move(_floor(next, allowNegative), EntryKind.set, now);
+
   /// Takes back the last change, or null when there is none.
   Change? undo(DateTime now) {
     if (undoSteps.isEmpty) return null;
@@ -211,7 +225,11 @@ class Counter {
       entry: LogEntry(
         time: now,
         counterId: id,
-        kind: last.wasReset ? EntryKind.restore : EntryKind.undo,
+        kind: last.wasSet
+            ? EntryKind.set
+            : last.wasReset
+                ? EntryKind.restore
+                : EntryKind.undo,
         delta: back - value,
         value: back,
       ),
@@ -228,7 +246,8 @@ class Counter {
         'allowNegative': allowNegative,
         'value': value,
         'undo': [
-          for (final s in undoSteps) [s.value, s.wasReset ? 1 : 0],
+          for (final s in undoSteps)
+            [s.value, s.wasSet ? 2 : (s.wasReset ? 1 : 0)],
         ],
       };
 
@@ -255,7 +274,7 @@ class Counter {
           if (undo is List)
             for (final s in undo)
               if (s case [final int v, final int r])
-                UndoStep(v, wasReset: r == 1),
+                UndoStep(v, wasReset: r == 1, wasSet: r == 2),
         ],
       );
     }

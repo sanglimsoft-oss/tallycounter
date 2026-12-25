@@ -85,7 +85,19 @@ class _CountPageState extends ConsumerState<CountPage> {
 
   void _count(CountAction action) {
     if (!mounted) return;
-    final result = ref.read(tallyProvider.notifier).apply(_id, action);
+    _react(ref.read(tallyProvider.notifier).apply(_id, action));
+  }
+
+  Future<void> _typeValue(Counter counter) async {
+    final value = await showDialog<int>(
+      context: context,
+      builder: (context) => _ValueDialog(value: counter.value),
+    );
+    if (value == null || !mounted) return;
+    _react(ref.read(tallyProvider.notifier).setValue(counter.id, value));
+  }
+
+  void _react(CountResult result) {
     if (result == CountResult.none) return;
     final settings = ref.read(tallyProvider).settings;
     final goal = result == CountResult.goal;
@@ -188,6 +200,11 @@ class _CountPageState extends ConsumerState<CountPage> {
             ],
           ),
           actions: [
+            IconButton(
+              tooltip: context.tr('Set value', '값 입력'),
+              icon: const Icon(Icons.dialpad),
+              onPressed: () => _typeValue(counter),
+            ),
             IconButton(
               tooltip: context.tr('Edit', '수정'),
               icon: const Icon(Icons.edit_outlined),
@@ -365,4 +382,60 @@ class _CountPageState extends ConsumerState<CountPage> {
       ),
     );
   }
+}
+
+class _ValueDialog extends StatefulWidget {
+  const _ValueDialog({required this.value});
+
+  final int value;
+
+  @override
+  State<_ValueDialog> createState() => _ValueDialogState();
+}
+
+class _ValueDialogState extends State<_ValueDialog> {
+  late final _text = TextEditingController(text: '${widget.value}')
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: '${widget.value}'.length,
+    );
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  int? get _value => int.tryParse(_text.text.trim());
+
+  void _submit() {
+    if (_value != null) Navigator.of(context).pop(_value);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.tr('Set value', '값 입력')),
+    content: TextField(
+      key: const Key('value-field'),
+      controller: _text,
+      autofocus: true,
+      keyboardType: const TextInputType.numberWithOptions(signed: true),
+      inputFormatters: [
+        FilteringTextInputFormatter.allow(RegExp('[0-9-]')),
+        LengthLimitingTextInputFormatter(10),
+      ],
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: Text(context.tr('Cancel', '취소')),
+      ),
+      FilledButton(
+        onPressed: _value == null ? null : _submit,
+        child: Text(context.tr('Save', '저장')),
+      ),
+    ],
+  );
 }

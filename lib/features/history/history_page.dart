@@ -63,6 +63,10 @@ class HistoryPage extends ConsumerWidget {
                   return ListTile(
                     title: Text(switch (e.kind) {
                       EntryKind.count => change,
+                      EntryKind.set => context.tr(
+                        'Value set $change',
+                        '값 수정 $change',
+                      ),
                       EntryKind.reset => context.tr('Reset', '초기화'),
                       EntryKind.undo => context.tr(
                         'Undo ($change)',

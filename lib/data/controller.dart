@@ -77,12 +77,22 @@ class TallyController extends Notifier<AppData> {
     final before = state.counters.where((c) => c.id == id).firstOrNull;
     if (before == null) return CountResult.none;
     final now = DateTime.now();
-    final change = switch (action) {
+    return _commit(before, switch (action) {
       CountAction.add => before.increment(now),
       CountAction.subtract => before.decrement(now),
       CountAction.reset => before.reset(now),
       CountAction.undo => before.undo(now),
-    };
+    });
+  }
+
+  /// Jumps to a typed [value]; undo takes it back.
+  CountResult setValue(String id, int value) {
+    final before = state.counters.where((c) => c.id == id).firstOrNull;
+    if (before == null) return CountResult.none;
+    return _commit(before, before.setValue(value, DateTime.now()));
+  }
+
+  CountResult _commit(Counter before, Change? change) {
     if (change == null) return CountResult.none;
     var log = [...state.log, change.entry];
     if (log.length > maxLogEntries) {
@@ -91,7 +101,8 @@ class TallyController extends Notifier<AppData> {
     _save(
       state.copyWith(
         counters: [
-          for (final c in state.counters) c.id == id ? change.counter : c,
+          for (final c in state.counters)
+            c.id == before.id ? change.counter : c,
         ],
         log: log,
       ),
