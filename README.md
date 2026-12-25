@@ -1,7 +1,11 @@
-# SanglimSoft: Tally Counter
+# Tally Counter
 
 A tally counter for Android and iOS, in English and Korean. No ads, no
 accounts, no network access by the app; everything stays on the device.
+
+| Counters | Counting | History |
+|---|---|---|
+| <img src="docs/home.png" width="240" alt="Counters shown as tiles"> | <img src="docs/count.png" width="240" alt="Large count with a goal"> | <img src="docs/history.png" width="240" alt="List of changes by time"> |
 
 ## Features
 
