@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sanglimsoft_design/sanglimsoft_design.dart';
 import 'package:tallycounter_core/tallycounter_core.dart';
 
 import '../../core/tr.dart';
@@ -43,6 +44,9 @@ class CountPage extends ConsumerStatefulWidget {
 }
 
 class _CountPageState extends ConsumerState<CountPage> {
+  /// The counter on screen; the tiles switch it without leaving the page, so
+  /// the screen lock and volume buttons stay held.
+  late var _id = widget.id;
   late final _wakelock = ref.read(wakelockProvider);
   late final _volume = ref.read(volumeKeysProvider);
   var _current = false;
@@ -81,7 +85,7 @@ class _CountPageState extends ConsumerState<CountPage> {
 
   void _count(CountAction action) {
     if (!mounted) return;
-    final result = ref.read(tallyProvider.notifier).apply(widget.id, action);
+    final result = ref.read(tallyProvider.notifier).apply(_id, action);
     if (result == CountResult.none) return;
     final settings = ref.read(tallyProvider).settings;
     final goal = result == CountResult.goal;
@@ -156,12 +160,19 @@ class _CountPageState extends ConsumerState<CountPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen(tallyProvider.select((d) => d.settings), (_, _) => _sync());
-    final counter = ref.watch(counterProvider(widget.id));
+    final counter = ref.watch(counterProvider(_id));
     if (counter == null) return Scaffold(appBar: AppBar());
+    final data = ref.watch(tallyProvider);
+    final last = data.log.reversed.where((e) => e.counterId == _id).firstOrNull;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final reached = counter.goalReached;
     final goal = counter.goal;
+    final undo = counter.undoSteps.isEmpty
+        ? null
+        : () => _count(CountAction.undo);
+    final scaler = MediaQuery.textScalerOf(context);
+    final tileHeight = 60 + scaler.scale(28);
     return Focus(
       autofocus: true,
       onKeyEvent: _onKey,
@@ -170,18 +181,13 @@ class _CountPageState extends ConsumerState<CountPage> {
           title: Row(
             children: [
               Icon(Icons.circle, size: 14, color: counterColor(counter.color)),
-              const SizedBox(width: 8),
+              const SizedBox(width: SlGap.s),
               Expanded(
                 child: Text(counter.name, overflow: TextOverflow.ellipsis),
               ),
             ],
           ),
           actions: [
-            IconButton(
-              tooltip: context.tr('History', '기록'),
-              icon: const Icon(Icons.history),
-              onPressed: () => _push(HistoryPage(id: counter.id)),
-            ),
             IconButton(
               tooltip: context.tr('Edit', '수정'),
               icon: const Icon(Icons.edit_outlined),
@@ -190,147 +196,172 @@ class _CountPageState extends ConsumerState<CountPage> {
           ],
         ),
         body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  label: context.tr(
-                    'Add ${counter.step}',
-                    '${counter.step} 더하기',
-                  ),
-                  child: Material(
-                    color: reached
-                        ? colors.primaryContainer
-                        : colors.surfaceContainerHighest,
-                    child: InkWell(
-                      key: const Key('add'),
-                      canRequestFocus: false,
-                      onTap: () => _count(CountAction.add),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: SizedBox.expand(
-                                child: FittedBox(
-                                  child: Text(
-                                    '${counter.value}',
-                                    key: const Key('value'),
-                                    style: theme.textTheme.displayLarge,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '+${counter.step}',
-                              style: theme.textTheme.titleLarge,
-                            ),
-                            if (goal != null) ...[
-                              const SizedBox(height: 8),
-                              LinearProgressIndicator(value: counter.progress),
-                              const SizedBox(height: 8),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  if (reached) ...[
-                                    const Icon(Icons.check_circle),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  Flexible(
-                                    child: Text(
-                                      reached
-                                          ? context.tr(
-                                              'Goal $goal reached',
-                                              '목표 $goal 달성',
-                                            )
-                                          : context.tr(
-                                              'Goal $goal',
-                                              '목표 $goal',
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, box) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: SlGap.m),
+              child: Column(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: context.tr(
+                        'Add ${counter.step}',
+                        '${counter.step} 더하기',
+                      ),
+                      child: Material(
+                        color: colors.surfaceContainer,
+                        borderRadius: slCorners,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const Key('add'),
+                          canRequestFocus: false,
+                          onTap: () => _count(CountAction.add),
+                          child: Padding(
+                            padding: const EdgeInsets.all(SlGap.m),
+                            child: Column(
+                              children: [
+                                Expanded(
+                                  child: SizedBox.expand(
+                                    child: FittedBox(
+                                      child: Text(
+                                        '${counter.value}',
+                                        key: const Key('value'),
+                                        style: theme.textTheme.displayLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w200,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
                                             ),
-                                      style: theme.textTheme.titleMedium,
+                                      ),
                                     ),
                                   ),
-                                ],
-                              ),
-                            ],
-                          ],
+                                ),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    context.tr(
+                                      'Tap for +${counter.step}',
+                                      '눌러서 +${counter.step}',
+                                    ),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Row(
-                  children: [
-                    _Action(
-                      icon: Icons.remove,
-                      label: '−${counter.step}',
-                      tooltip: context.tr('Subtract', '빼기'),
-                      onPressed: () => _count(CountAction.subtract),
+                  if (goal != null) ...[
+                    const SizedBox(height: SlGap.s),
+                    Row(
+                      children: [
+                        if (reached) ...[
+                          const Icon(Icons.check_circle),
+                          const SizedBox(width: SlGap.s),
+                        ],
+                        Expanded(
+                          child: Text(
+                            reached
+                                ? context.tr(
+                                    'Goal $goal reached',
+                                    '목표 $goal 달성',
+                                  )
+                                : context.tr('Goal $goal', '목표 $goal'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text('${((counter.progress ?? 0) * 100).floor()}%'),
+                      ],
                     ),
-                    _Action(
-                      icon: Icons.undo,
-                      label: context.tr('Undo', '되돌리기'),
-                      onPressed: counter.undoSteps.isEmpty
-                          ? null
-                          : () => _count(CountAction.undo),
-                    ),
-                    _Action(
-                      icon: Icons.restart_alt,
-                      label: context.tr('Reset', '초기화'),
-                      onPressed: counter.value == counter.start
-                          ? null
-                          : () => _confirmReset(counter),
+                    const SizedBox(height: SlGap.xs),
+                    LinearProgressIndicator(value: counter.progress),
+                  ],
+                  if (data.counters.length > 1 &&
+                      box.maxHeight >= 200 + tileHeight + scaler.scale(60)) ...[
+                    const SizedBox(height: SlGap.s),
+                    SizedBox(
+                      height: tileHeight,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: data.counters.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(width: SlGap.s),
+                        itemBuilder: (context, index) {
+                          final other = data.counters[index];
+                          return SizedBox(
+                            width: 104,
+                            child: SlTile(
+                              value: '${other.value}',
+                              label: other.name,
+                              selected: other.id == _id,
+                              onTap: () => setState(() => _id = other.id),
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ],
-                ),
+                  const SizedBox(height: SlGap.s),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Tooltip(
+                          message: context.tr('Subtract', '빼기'),
+                          child: OutlinedButton(
+                            onPressed: () => _count(CountAction.subtract),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('−${counter.step}'),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: SlGap.s),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: counter.value == counter.start
+                              ? null
+                              : () => _confirmReset(counter),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(context.tr('Reset', '초기화')),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Action extends StatelessWidget {
-  const _Action({
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.tooltip,
-  });
-
-  final IconData icon;
-  final String label;
-  final String? tooltip;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = FilledButton.tonal(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 64),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-      ),
-      onPressed: onPressed,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon),
-          FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-        ],
-      ),
-    );
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: tooltip == null
-            ? button
-            : Tooltip(message: tooltip!, child: button),
+        bottomNavigationBar: ActionDock(
+          action: ActionDot(
+            icon: Icons.undo,
+            tooltip: context.tr('Undo', '되돌리기'),
+            onPressed: undo,
+          ),
+          title: context.tr('Undo', '되돌리기'),
+          caption: last == null
+              ? null
+              : context.tr(
+                  'Last ${formatTime(last.time)}',
+                  '마지막 ${formatTime(last.time)}',
+                ),
+          onTap: undo,
+          trailing: IconButton(
+            tooltip: context.tr('History', '기록'),
+            icon: const Icon(Icons.history),
+            onPressed: () => _push(HistoryPage(id: counter.id)),
+          ),
+        ),
       ),
     );
   }

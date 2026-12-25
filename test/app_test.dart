@@ -117,13 +117,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(korean ? '수정' : 'Edit'));
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(korean ? '기록' : 'History'));
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip(korean ? '설정' : 'Settings'));
       await tester.pumpAndSettle();

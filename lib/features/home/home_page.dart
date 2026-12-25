@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sanglimsoft_design/sanglimsoft_design.dart';
 import 'package:tallycounter_core/tallycounter_core.dart';
 
 import '../../core/app_info.dart';
@@ -16,6 +17,12 @@ class HomePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final counters = ref.watch(tallyProvider.select((d) => d.counters));
+    // The counter counted last, to carry on with.
+    final last = ref.watch(
+      tallyProvider.select((d) => d.log.isEmpty ? null : d.log.last.counterId),
+    );
+    final recent = counters.where((c) => c.id == last).firstOrNull;
+    void create() => _push(context, const EditPage());
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr(AppInfo.nameEn, AppInfo.nameKo)),
@@ -27,15 +34,27 @@ class HomePage extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _push(context, const EditPage()),
-        icon: const Icon(Icons.add),
-        label: Text(context.tr('New counter', '새 카운터')),
+      bottomNavigationBar: ActionDock(
+        action: ActionDot(
+          icon: Icons.add,
+          tooltip: context.tr('Add counter', '카운터 추가'),
+          onPressed: create,
+        ),
+        title: context.tr('New counter', '새 카운터'),
+        caption: recent?.name,
+        onTap: create,
+        trailing: recent == null
+            ? null
+            : IconButton(
+                tooltip: context.tr('Continue counting', '이어 세기'),
+                icon: const Icon(Icons.play_arrow),
+                onPressed: () => _push(context, CountPage(id: recent.id)),
+              ),
       ),
       body: counters.isEmpty
           ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(SlGap.xl),
                 child: Text(
                   context.tr(
                     'No counters yet. Add one to start counting.',
@@ -45,15 +64,20 @@ class HomePage extends ConsumerWidget {
                 ),
               ),
             )
-          : ReorderableListView.builder(
-              padding: const EdgeInsets.only(bottom: 96),
-              buildDefaultDragHandles: false,
+          : GridView.builder(
+              padding: const EdgeInsets.all(SlGap.m),
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 220,
+                mainAxisExtent: 76 + MediaQuery.textScalerOf(context).scale(80),
+                mainAxisSpacing: SlGap.s,
+                crossAxisSpacing: SlGap.s,
+              ),
               itemCount: counters.length,
-              onReorderItem: ref.read(tallyProvider.notifier).reorder,
               itemBuilder: (context, index) => _CounterTile(
                 key: ValueKey(counters[index].id),
                 counter: counters[index],
                 index: index,
+                count: counters.length,
               ),
             ),
     );
@@ -63,82 +87,129 @@ class HomePage extends ConsumerWidget {
 void _push(BuildContext context, Widget page) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
+/// A counter on the home grid. Hold and drag it onto another to reorder.
 class _CounterTile extends ConsumerWidget {
-  const _CounterTile({super.key, required this.counter, required this.index});
+  const _CounterTile({
+    super.key,
+    required this.counter,
+    required this.index,
+    required this.count,
+  });
 
   final Counter counter;
   final int index;
+  final int count;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final goal = counter.goal;
-    return InkWell(
-      onTap: () => _push(context, CountPage(id: counter.id)),
-      child: Padding(
-        padding: const EdgeInsets.only(left: 16, top: 8, bottom: 8),
-        child: Row(
-          children: [
-            Icon(Icons.circle, size: 16, color: counterColor(counter.color)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final controller = ref.read(tallyProvider.notifier);
+    final tile = Material(
+      color: colors.surfaceContainer,
+      borderRadius: slCorners,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _push(context, CountPage(id: counter.id)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 0, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    counter.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium,
+                  Icon(
+                    Icons.circle,
+                    size: 14,
+                    color: counterColor(counter.color),
                   ),
-                  if (goal != null)
-                    Text(
-                      counter.goalReached
-                          ? context.tr('Goal $goal reached', '목표 $goal 달성')
-                          : context.tr('Goal $goal', '목표 $goal'),
-                      style: theme.textTheme.bodySmall,
-                    ),
+                  const Spacer(),
+                  PopupMenuButton<String>(
+                    tooltip: context.tr('More', '더 보기'),
+                    onSelected: (choice) {
+                      switch (choice) {
+                        case 'edit':
+                          _push(context, EditPage(id: counter.id));
+                        case 'earlier':
+                          controller.reorder(index, index - 1);
+                        case 'later':
+                          controller.reorder(index, index + 1);
+                        case 'delete':
+                          _delete(context, ref);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Text(context.tr('Edit', '수정')),
+                      ),
+                      if (index > 0)
+                        PopupMenuItem(
+                          value: 'earlier',
+                          child: Text(context.tr('Move earlier', '앞으로 옮기기')),
+                        ),
+                      if (index < count - 1)
+                        PopupMenuItem(
+                          value: 'later',
+                          child: Text(context.tr('Move later', '뒤로 옮기기')),
+                        ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(context.tr('Delete', '삭제')),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 110),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '${counter.value}',
-                  style: theme.textTheme.headlineMedium,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${counter.value}',
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w200,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-            PopupMenuButton<bool>(
-              tooltip: context.tr('More', '더 보기'),
-              onSelected: (edit) => edit
-                  ? _push(context, EditPage(id: counter.id))
-                  : _delete(context, ref),
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: true,
-                  child: Text(context.tr('Edit', '수정')),
-                ),
-                PopupMenuItem(
-                  value: false,
-                  child: Text(context.tr('Delete', '삭제')),
-                ),
-              ],
-            ),
-            ReorderableDragStartListener(
-              index: index,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Icon(
-                  Icons.drag_handle,
-                  semanticLabel: context.tr('Reorder', '순서 변경'),
+              Text(
+                counter.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-            ),
-          ],
+              if (goal != null)
+                Text(
+                  counter.goalReached
+                      ? context.tr('Goal $goal reached', '목표 $goal 달성')
+                      : context.tr('Goal $goal', '목표 $goal'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return DragTarget<int>(
+      onWillAcceptWithDetails: (drag) => drag.data != index,
+      onAcceptWithDetails: (drag) => controller.reorder(drag.data, index),
+      builder: (context, _, _) => LayoutBuilder(
+        builder: (context, box) => LongPressDraggable<int>(
+          data: index,
+          feedback: SizedBox.fromSize(size: box.biggest, child: tile),
+          childWhenDragging: Opacity(opacity: 0.4, child: tile),
+          child: tile,
         ),
       ),
     );
