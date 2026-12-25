@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sanglimsoft_design/sanglimsoft_design.dart';
 
-import 'core/theme.dart';
 import 'core/tr.dart';
 import 'data/controller.dart';
 import 'features/home/home_page.dart';
@@ -41,8 +41,8 @@ class _AppState extends ConsumerState<App> {
       locale: widget.locale,
       supportedLocales: const [Locale('en'), Locale('ko')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: appTheme(Brightness.light),
-      darkTheme: appTheme(Brightness.dark),
+      theme: sanglimTheme(Brightness.light),
+      darkTheme: sanglimTheme(Brightness.dark),
       home: const HomePage(),
     );
   }
