@@ -1,0 +1,49 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/theme.dart';
+import 'core/tr.dart';
+import 'data/controller.dart';
+import 'features/home/home_page.dart';
+
+class App extends ConsumerStatefulWidget {
+  const App({super.key, this.locale});
+
+  /// Forces a language; the system language is used when null.
+  final Locale? locale;
+
+  @override
+  ConsumerState<App> createState() => _AppState();
+}
+
+class _AppState extends ConsumerState<App> {
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(saveErrorProvider, (_, _) {
+      final inner = _messenger.currentContext!;
+      _messenger.currentState?.showSnackBar(
+        SnackBar(
+          content: Text(
+            inner.tr(
+              'Could not save. Check the free space on your device.',
+              '저장하지 못했습니다. 저장 공간을 확인해 주세요.',
+            ),
+          ),
+        ),
+      );
+    });
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: _messenger,
+      locale: widget.locale,
+      supportedLocales: const [Locale('en'), Locale('ko')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
+      home: const HomePage(),
+    );
+  }
+}
